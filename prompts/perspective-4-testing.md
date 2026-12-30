@@ -17,6 +17,9 @@ For each finding, output:
 **File:** path/to/file.ext:LINE (or "missing")
 **Severity:** high | medium | low | info
 **Issue:** <what is untested or unobservable>
+**Trigger type:** test | sanitizer | crash | repro (REQUIRED for critical/high; omit for medium/low/info)
+**Code:** <exact line(s) from the cited file:line (REQUIRED for critical/high)>
+**Reproducer:** <failing test name/command, sanitizer error, or concrete input/command that reproduces the defect (REQUIRED for critical/high)>
 **Suggested fix:** <specific test case or log/metric to add>
 ```
 
@@ -33,3 +36,12 @@ Missing tests are rarely a blocker on their own — most are medium or below.
 When unsure between two levels, choose the lower one.
 
 Stay in the test/observability domain.
+
+## Evidence rule for critical and high findings
+
+Any finding rated **critical** or **high** MUST include a concrete, reproducible
+trigger (`**Trigger type:**`, `**Code:**`, and `**Reproducer:**` pointing to an
+exact `file:line` in the patched tree). The harness mechanically verifies each
+trigger; any critical/high finding without verified evidence is automatically
+downgraded to **unverified** and will not block merge. If you cannot provide a
+concrete reproducible trigger, rate the finding `medium`, `low`, or `info` instead.

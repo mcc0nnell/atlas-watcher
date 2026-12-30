@@ -13,10 +13,11 @@ from __future__ import annotations
 
 import time
 from datetime import UTC, datetime
+from pathlib import Path
 
 import typer
 
-from . import agents, audit, cooldown, gh, issue as issue_mod, ledger as ledger_mod, pr as pr_mod
+from . import agents, audit, cooldown, gates as gates_mod, gh, issue as issue_mod, ledger as ledger_mod, pr as pr_mod
 from .config import settings
 from .log import log
 from .paths import data_root
@@ -259,3 +260,35 @@ def reconcile_ledger() -> None:
     kept, dropped = ledger_mod.reconcile()
     typer.echo(f"kept {kept} rows; dropped {dropped} rows lacking posted.json "
                "or misrecorded agent limits")
+
+
+@app.command("gates")
+def gates_cmd(
+    repo_dir: Path = typer.Option(..., "--repo-dir", help="Patched repository checkout."),
+    base_ref: str = typer.Option("HEAD", "--base-ref", help="Base git ref/SHA."),
+    out_dir: Path = typer.Option(..., "--out-dir", help="Review output directory (may already contain perspectives/ and summary.md)."),
+    patch_file: Path | None = typer.Option(None, "--patch", help="Optional unified diff patch file to verify against base-ref."),
+    build_cmd: str = typer.Option("", "--build-cmd", help="Override build gate command."),
+    test_cmd: str = typer.Option("", "--test-cmd", help="Override test gate command."),
+    analyzer_cmd: str = typer.Option("", "--analyzer-cmd", help="Override analyzer gate command."),
+    allow_repro_exec: bool = typer.Option(False, "--allow-repro-exec", help="Allow executing concrete reproducer commands during trigger verification."),
+) -> None:
+    """Run hard pre-gates, mechanically verify perspective findings, and compute the deterministic verdict."""
+    cfg = pr_mod.build_gate_config()
+    if build_cmd:
+        cfg.build_cmd = build_cmd
+    if test_cmd:
+        cfg.test_cmd = test_cmd
+    if analyzer_cmd:
+        cfg.analyzer_cmd = analyzer_cmd
+    if allow_repro_exec:
+        cfg.allow_repro_exec = True
+    out_dir.mkdir(parents=True, exist_ok=True)
+    v = pr_mod.apply_evidence_gates(
+        repo_dir, base_ref, patch_file, out_dir, out_dir / "summary.md", gate_config=cfg
+    )
+    typer.echo(f"Deterministic verdict: {v.verdict} ({v.reason})")
+
+
+if __name__ == "__main__":
+    app()

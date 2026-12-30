@@ -164,3 +164,12 @@ Print a single line to stdout summarizing what you did, e.g.:
     summary written; 4 perspectives contributed, 2 empty
 
 That's it. No other output to stdout.
+
+## Deterministic evidence gates
+
+Your `## Verdict` is **advisory only**. The harness computes the authoritative
+final verdict deterministically in code from hard pre-gates (patch apply, build,
+existing tests, and differential analyzer/sanitizer) plus mechanically verified
+critical/high triggers. Any critical or high finding without a verified
+reproducible trigger is downgraded to `unverified` and cannot force
+`Request changes.`.

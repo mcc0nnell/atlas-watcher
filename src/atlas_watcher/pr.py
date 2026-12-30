@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from . import agents, audit, gh, git, ledger, security, swarm
+from . import agents, audit, evidence, gates, gh, git, ledger, security, swarm, verdict
 from .config import settings
 from .log import log
 from .paths import PROMPTS, pr_dir, repo_workdir
@@ -106,6 +106,59 @@ def _manager_log(agent: str) -> str:
     return f"manager.{agent}.log"
 
 
+
+def build_gate_config() -> gates.GateConfig:
+    return gates.GateConfig(
+        enabled=settings.evidence_gates_enabled,
+        build_cmd=settings.gate_build_cmd,
+        test_cmd=settings.gate_test_cmd,
+        analyzer_cmd=settings.gate_analyzer_cmd,
+        timeout_secs=settings.gate_timeout_secs,
+        allow_repro_exec=settings.gate_allow_repro_exec,
+    )
+
+
+def apply_evidence_gates(
+    repo_dir: Path,
+    base_ref: str,
+    patch_path: Path | None,
+    sha_dir: Path,
+    summary_path: Path,
+    gate_config: gates.GateConfig | None = None,
+    pre_gates: list[gates.GateResult] | None = None,
+) -> verdict.VerdictResult:
+    """Run hard pre-gates (if not already run), verify triggers, compute deterministic verdict."""
+    cfg = gate_config or build_gate_config()
+    gate_results = pre_gates if pre_gates is not None else gates.run_pre_gates(
+        repo_dir, base_ref, patch_path, sha_dir, config=cfg
+    )
+    verified_findings = evidence.verify_perspectives(
+        sha_dir / "perspectives",
+        repo_dir,
+        gate_results,
+        allow_repro_exec=cfg.allow_repro_exec,
+    )
+    summary_text = summary_path.read_text(encoding="utf-8") if summary_path.is_file() else ""
+    advisory = verdict.extract_model_verdict(summary_text) if summary_text else None
+    v_result = verdict.compute_verdict(
+        gate_results, verified_findings, advisory_model_verdict=advisory
+    )
+    verdict.write_evidence_report(sha_dir, v_result, gate_results, verified_findings)
+    if summary_text:
+        updated = verdict.rewrite_summary_with_evidence(
+            summary_text, v_result, gate_results, verified_findings
+        )
+        summary_path.write_text(updated, encoding="utf-8")
+    _merge_ran(sha_dir, "evidence_gates", {
+        "verdict": v_result.verdict,
+        "advisory_model_verdict": v_result.advisory_model_verdict,
+        "failed_gates": v_result.failed_gates,
+        "verified_blocking": v_result.verified_blocking_count,
+        "unverified_downgraded": v_result.unverified_downgraded_count,
+    })
+    return v_result
+
+
 def _generate_review(repo: str, meta: dict, sha_dir: Path) -> Path:
     sha_dir.mkdir(parents=True, exist_ok=True)
     signature = f"_Posted automatically by **{settings.bot_name}**_"
@@ -119,11 +172,24 @@ def _generate_review(repo: str, meta: dict, sha_dir: Path) -> Path:
     workdir = repo_workdir(repo)
     git.checkout_pr(repo, workdir, meta["number"], meta["baseRefName"])
     ctx_path = _build_context(repo, meta, workdir, meta["baseRefName"], sha_dir)
+    pre_gates = None
+    gate_cfg = build_gate_config()
+    if gate_cfg.enabled:
+        pre_gates = gates.run_pre_gates(
+            workdir, f"origin/{meta['baseRefName']}", sha_dir / "diff.patch",
+            sha_dir, config=gate_cfg,
+        )
     record = swarm.run_swarm(repo, meta["number"], workdir, sha_dir, ctx_path)
     _merge_ran(sha_dir, "perspectives", record)
     _merge_ran(sha_dir, "vendors",
                sorted(swarm.record_vendors(record)))
-    return _run_manager(repo, sha_dir, review_round)
+    summary_path = _run_manager(repo, sha_dir, review_round)
+    if gate_cfg.enabled:
+        apply_evidence_gates(
+            workdir, f"origin/{meta['baseRefName']}", sha_dir / "diff.patch",
+            sha_dir, summary_path, gate_config=gate_cfg, pre_gates=pre_gates,
+        )
+    return summary_path
 
 
 def _record_block(sha_dir: Path, verdict: dict) -> None:

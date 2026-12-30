@@ -175,6 +175,14 @@ class Settings(BaseSettings):
     retry_backoff_base_secs: int = 900
     retry_backoff_max_secs: int = 86_400
 
+    # Deterministic evidence gates (pre-gates + trigger verification + code verdict)
+    evidence_gates_enabled: bool = True
+    gate_build_cmd: str = ""
+    gate_test_cmd: str = ""
+    gate_analyzer_cmd: str = ""
+    gate_timeout_secs: int = 900
+    gate_allow_repro_exec: bool = False
+
     # Security triage thresholds. Risk levels are ordered low < medium < high < critical.
     # If the verdict is at or above security_block_above the swarm/triage is skipped
     # and no upstream comment is posted. If at or above security_warn_above, the

@@ -18,6 +18,9 @@ For each finding, output:
 **Category:** security | correctness | architecture | testing | performance | ux | docs | other
 **Severity:** critical | high | medium | low | info
 **Issue:** <concrete description of what is wrong and why it matters>
+**Trigger type:** test | sanitizer | crash | repro (REQUIRED for critical/high; omit for medium/low/info)
+**Code:** <exact line(s) from the cited file:line (REQUIRED for critical/high)>
+**Reproducer:** <failing test name/command, sanitizer error, or concrete input/command that reproduces the defect (REQUIRED for critical/high)>
 **Suggested fix:** <one-paragraph remediation>
 ```
 
@@ -37,3 +40,12 @@ or below; reserve high/critical for concrete, real-world harm.
 
 Output Markdown only. No preamble, no greeting, no closing summary, no
 self-reference. The harness handles the bot signature.
+
+## Evidence rule for critical and high findings
+
+Any finding rated **critical** or **high** MUST include a concrete, reproducible
+trigger (`**Trigger type:**`, `**Code:**`, and `**Reproducer:**` pointing to an
+exact `file:line` in the patched tree). The harness mechanically verifies each
+trigger; any critical/high finding without verified evidence is automatically
+downgraded to **unverified** and will not block merge. If you cannot provide a
+concrete reproducible trigger, rate the finding `medium`, `low`, or `info` instead.
