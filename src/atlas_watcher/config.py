@@ -182,6 +182,8 @@ class Settings(BaseSettings):
     gate_analyzer_cmd: str = ""
     gate_timeout_secs: int = 900
     gate_allow_repro_exec: bool = False
+    # compile_commands.json (or its directory) used by clang-tidy in the analyzer gate.
+    gate_compile_commands: str = ""
 
     # Security triage thresholds. Risk levels are ordered low < medium < high < critical.
     # If the verdict is at or above security_block_above the swarm/triage is skipped

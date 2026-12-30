@@ -115,6 +115,7 @@ def build_gate_config() -> gates.GateConfig:
         analyzer_cmd=settings.gate_analyzer_cmd,
         timeout_secs=settings.gate_timeout_secs,
         allow_repro_exec=settings.gate_allow_repro_exec,
+        compile_commands=settings.gate_compile_commands,
     )
 
 

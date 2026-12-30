@@ -272,6 +272,7 @@ def gates_cmd(
     test_cmd: str = typer.Option("", "--test-cmd", help="Override test gate command."),
     analyzer_cmd: str = typer.Option("", "--analyzer-cmd", help="Override analyzer gate command."),
     allow_repro_exec: bool = typer.Option(False, "--allow-repro-exec", help="Allow executing concrete reproducer commands during trigger verification."),
+    compile_commands: str = typer.Option("", "--compile-commands", help="compile_commands.json (or its build directory) for clang-tidy."),
 ) -> None:
     """Run hard pre-gates, mechanically verify perspective findings, and compute the deterministic verdict."""
     cfg = pr_mod.build_gate_config()
@@ -283,6 +284,8 @@ def gates_cmd(
         cfg.analyzer_cmd = analyzer_cmd
     if allow_repro_exec:
         cfg.allow_repro_exec = True
+    if compile_commands:
+        cfg.compile_commands = compile_commands
     out_dir.mkdir(parents=True, exist_ok=True)
     v = pr_mod.apply_evidence_gates(
         repo_dir, base_ref, patch_file, out_dir, out_dir / "summary.md", gate_config=cfg
