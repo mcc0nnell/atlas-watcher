@@ -107,8 +107,19 @@ def _extract_field(block: str, labels: tuple[str, ...]) -> str:
     return m.group(1).strip()
 
 
+_FENCED_BLOCK_RE = re.compile(r"```[^\n]*\n(.*?)```", re.DOTALL)
+
+
+def _extract_fenced_blocks(text: str) -> list[str]:
+    """Return non-empty inner contents of all Markdown fenced code blocks in text."""
+    return [m.group(1).strip() for m in _FENCED_BLOCK_RE.finditer(text) if m.group(1).strip()]
+
+
 def _strip_code_fences(text: str) -> str:
     t = text.strip()
+    blocks = _extract_fenced_blocks(t)
+    if blocks:
+        return blocks[0]
     if t.startswith("```"):
         lines = t.splitlines()
         if len(lines) >= 2 and lines[-1].strip().startswith("```"):
@@ -220,11 +231,22 @@ def _check_file_line_and_code(
     checks["line_in_range"] = True
 
     if code_quote:
-        start = max(0, line_num - 6)
-        end = min(len(lines), line_num + 5)
-        window = _norm_ws(" ".join(lines[start:end]))
-        needle = _norm_ws(code_quote)
-        if needle and needle in window:
+        # Handle both single snippets and multi-fence quotes (e.g. crash site + caller).
+        candidates = _extract_fenced_blocks(code_quote) or [code_quote]
+        matched = False
+        for cand in candidates:
+            needle = _norm_ws(cand)
+            if not needle:
+                continue
+            q_lines = max(1, len(cand.splitlines()))
+            pad = max(6, q_lines + 4)
+            start = max(0, line_num - pad)
+            end = min(len(lines), line_num + pad)
+            window = _norm_ws(" ".join(lines[start:end]))
+            if needle in window:
+                matched = True
+                break
+        if matched:
             checks["code_matches"] = True
         else:
             checks["code_matches"] = False

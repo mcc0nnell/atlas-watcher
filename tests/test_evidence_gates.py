@@ -293,3 +293,75 @@ def test_rewrite_summary_and_apply_evidence_gates_end_to_end(tmp_path: Path):
     assert "## Evidence Gates" in updated
     assert "## Findings Verification" in updated
     assert "[UNVERIFIED — model rated CRITICAL]" in updated
+
+
+def test_code_quote_multi_fence_and_multiline_window(tmp_path: Path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    src_lines = [f"int line_{i} = {i};" for i in range(1, 35)]
+    src_lines[9] = "ret->hmac_digest_used = src->hmac_digest_used;"  # line 10
+    (repo / "ctx.c").write_text("\n".join(src_lines) + "\n", encoding="utf-8")
+
+    pdir = tmp_path / "perspectives"
+    pdir.mkdir()
+    (pdir / "correctness.md").write_text(
+        "### NULL deref in ctx dup\n"
+        "**File:** ctx.c:10\n"
+        "**Severity:** high\n"
+        "**Trigger type:** sanitizer\n"
+        "**Code:**\n"
+        "```c\n"
+        "ret->hmac_digest_used = src->hmac_digest_used;\n"
+        "```\n"
+        "Caller in another file:\n"
+        "```c\n"
+        "ret->hash_ctx = dup(src->hash_ctx);\n"
+        "```\n"
+        "**Reproducer:** Build with UBSan and call dup(NULL).\n\n"
+        "### Long verbatim quote starting at line 15\n"
+        "**File:** ctx.c:15\n"
+        "**Severity:** high\n"
+        "**Trigger type:** sanitizer\n"
+        "**Code:**\n"
+        "```c\n"
+        + "\n".join(f"int line_{i} = {i};" for i in range(15, 26)) + "\n"
+        + "```\n"
+        "**Reproducer:** Build with UBSan and run test.\n\n"
+        "### Fabricated quote still fails\n"
+        "**File:** ctx.c:10\n"
+        "**Severity:** high\n"
+        "**Trigger type:** sanitizer\n"
+        "**Code:**\n"
+        "```c\n"
+        "completely_nonexistent_code();\n"
+        "```\n"
+        "**Reproducer:** Build with UBSan.\n",
+        encoding="utf-8",
+    )
+
+    tests_log = tmp_path / "tests.log"
+    tests_log.write_text(
+        "../repo/ctx.c:10:32: runtime error: member access within null pointer\n",
+        encoding="utf-8",
+    )
+    gate_list = [
+        gates.GateResult("patch_apply", "pass", "git apply", 0.1, str(tmp_path / "p.log"), "ok", 0),
+        gates.GateResult("build", "pass", "make", 1.0, str(tmp_path / "b.log"), "ok", 0),
+        gates.GateResult("tests", "fail", "make test", 2.0, str(tests_log), "failed", 1),
+        gates.GateResult("analyzer", "skipped", "", 0.0, str(tmp_path / "a.log"), "skipped", None),
+    ]
+
+    verified = evidence.verify_perspectives(pdir, repo, gate_list, allow_repro_exec=False)
+    assert len(verified) == 3
+    by_title = {v.title: v for v in verified}
+
+    assert by_title["NULL deref in ctx dup"].checks["code_matches"] is True
+    assert by_title["NULL deref in ctx dup"].verified is True
+    assert by_title["NULL deref in ctx dup"].verification_status == "verified"
+
+    assert by_title["Long verbatim quote starting at line 15"].checks["code_matches"] is True
+    assert by_title["Long verbatim quote starting at line 15"].verified is True
+
+    assert by_title["Fabricated quote still fails"].checks["code_matches"] is False
+    assert by_title["Fabricated quote still fails"].verified is False
+    assert by_title["Fabricated quote still fails"].effective_severity == "unverified"
