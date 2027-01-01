@@ -189,3 +189,23 @@ def test_health_url_gates_preflight(patch_settings):
     finally:
         srv.shutdown()
         agents.refresh_binaries()
+
+
+def test_malformed_health_url_counts_as_down(patch_settings):
+    # A misconfigured health URL must make the agent count as absent, not
+    # raise out of preflight and abort the pass.
+    patch_settings(agent_commands={
+        "bad-space": AgentCommand(command="bash", health="http://local host:8000/health"),
+        "bad-port": AgentCommand(command="bash", health="http://127.0.0.1:abc/health"),
+        "bad-scheme": AgentCommand(command="bash", health="file:///etc/hostname"),
+        "bad-garbage": AgentCommand(command="bash", health="not a url"),
+        "bad-ipv6": AgentCommand(command="bash", health="http://[::1"),
+    })
+    agents.refresh_binaries()
+    try:
+        for name in ("bad-space", "bad-port", "bad-scheme", "bad-garbage",
+                     "bad-ipv6"):
+            assert agents.binary_available(name) is False, name
+        assert agents.pick(["bad-space", "codex"])[0] in ("codex", None)
+    finally:
+        agents.refresh_binaries()
