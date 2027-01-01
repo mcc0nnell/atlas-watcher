@@ -20,6 +20,7 @@ from __future__ import annotations
 import functools
 import shlex
 import subprocess
+import urllib.parse
 import urllib.request
 
 from . import cooldown
@@ -128,10 +129,16 @@ def _healthy(url: str, timeout: float = 5.0) -> bool:
     (connection refused), which never fails over; treating it like a missing
     binary moves the role to its next candidate before launch.
     """
+    # Only HTTP(S) probes count: another scheme (file:, ftp:) either fails or
+    # answers with no status code. Any failure means "not healthy"; a bad
+    # health URL must skip the agent like a down server, never crash preflight
+    # (http.client.InvalidURL is not an OSError).
     try:
+        if urllib.parse.urlsplit(url).scheme not in ("http", "https"):
+            return False
         with urllib.request.urlopen(url, timeout=timeout) as resp:
-            return 200 <= resp.status < 300
-    except (OSError, ValueError):
+            return resp.status is not None and 200 <= resp.status < 300
+    except Exception:
         return False
 
 
